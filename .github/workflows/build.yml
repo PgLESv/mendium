@@ -1,0 +1,49 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Compilar todos os alvos e conferir os mixins
+        run: |
+          mkdir -p ~/.gradle/caches/fabric-loom/assets # o runAudit do Forge exige a pasta, mesmo vazia
+          if [ "$GITHUB_REF_TYPE" = tag ]; then set -- "-Pmod_version=${GITHUB_REF_NAME#v}"; fi
+          ./gradlew build runAudit "$@"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mendium
+          path: targets/*/build/libs/*.jar
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: mendium
+          path: jars
+      - name: Publicar a release com um jar por alvo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          find jars -name '*.jar' -print0 | xargs -0 gh release create "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" --title "Mendium ${GITHUB_REF_NAME#v}" --generate-notes
