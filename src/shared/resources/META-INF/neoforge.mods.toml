@@ -1,0 +1,20 @@
+modLoader="lowcodefml"
+loaderVersion="[1,)"
+license="MIT"
+
+[[mixins]]
+config="${id}.mixins.json"
+
+[[mods]]
+modId="${id}"
+version="${version}"
+displayName="Mendium"
+authors="PgL"
+description="Fixes and optimizations for modded servers, without changing how other mods work."
+
+[[dependencies.${id}]]
+modId="minecraft"
+type="required"
+versionRange="${mc}"
+ordering="NONE"
+side="BOTH"

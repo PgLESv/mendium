@@ -1,0 +1,4 @@
+{
+  "schemaVersion": 1, "id": "mendium_test", "version": "1",
+  "entrypoints": { "fabric-gametest": ["dev.pgl.mendium.test.Tests"] }
+}

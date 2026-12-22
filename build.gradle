@@ -1,0 +1,111 @@
+plugins {
+    id 'dev.architectury.loom' version '1.11.454' apply false
+}
+
+subprojects {
+    apply plugin: 'dev.architectury.loom'
+
+    version = mod_version
+    group = 'dev.pgl'
+    base.archivesName = "${mod_id}-${project.name}"
+
+    def platform = property('loom.platform')
+    def parts = property('sources').split(',')
+
+    repositories {
+        maven { url = 'https://maven.neoforged.net/releases/' }
+        maven { url = 'https://maven.ladysnake.org/releases'; content { includeGroupAndSubgroups 'org.ladysnake' } }
+        maven { url = 'https://api.modrinth.com/maven'; content { includeGroup 'maven.modrinth' } }
+    }
+
+    sourceSets.main {
+        java.srcDirs = parts.collect { rootProject.file("src/$it/java") }
+        resources.srcDirs = [rootProject.file('src/shared/resources')]
+    }
+
+    loom {
+        silentMojangMappingsLicense()
+        mixin {
+            useLegacyMixinAp = true
+            defaultRefmapName = "${mod_id}.refmap.json"
+        }
+        if (platform == 'forge') forge { mixinConfig "${mod_id}.mixins.json" }
+    }
+
+    dependencies {
+        minecraft "com.mojang:minecraft:$minecraft_version"
+        mappings loom.officialMojangMappings()
+        if (platform == 'fabric') {
+            modImplementation "net.fabricmc:fabric-loader:$loader_version"
+        } else if (platform == 'neoforge') {
+            neoForge "net.neoforged:neoforge:$loader_version"
+        } else {
+            forge "net.minecraftforge:forge:$loader_version"
+            // Fabric e NeoForge já trazem o MixinExtras; o Forge 1.20.1 não.
+            compileOnly annotationProcessor('io.github.llamalad7:mixinextras-common:0.4.1')
+            implementation include('io.github.llamalad7:mixinextras-forge:0.4.1')
+        }
+        if ('apoli' in parts) {
+            modCompileOnly(files(zipTree(configurations.detachedConfiguration(
+                    dependencies.create('maven.modrinth:origins:fcGzZVGn')).with { transitive = false; singleFile })
+                    .matching { include 'META-INF/jars/apoli-*.jar' }.files))
+            modCompileOnly('org.ladysnake.cardinal-components-api:cardinal-components-base:6.1.3') { transitive = false }
+        }
+    }
+
+    if (project.hasProperty('fabric_api_version')) { // testes: jar separado, nunca vai no mod
+        sourceSets { gametest {
+            java.srcDirs = [rootProject.file('src/gametest/java')]
+            resources.srcDirs = [rootProject.file('src/gametest/resources')]
+            compileClasspath += main.compileClasspath + main.output
+        } }
+        dependencies.add('modCompileOnly', "net.fabricmc.fabric-api:fabric-api:$fabric_api_version")
+        def testJar = tasks.register('gametestDevJar', Jar) {
+            from sourceSets.gametest.output
+            archiveClassifier = 'gametest-dev'
+        }
+        tasks.register('gametestJar', net.fabricmc.loom.task.RemapJarTask) {
+            inputFile = testJar.flatMap { it.archiveFile }
+            archiveClassifier = 'gametest'
+            addNestedDependencies = false
+        }
+    }
+
+    if (platform != 'fabric') { // gradle runAudit: falha se algum mixin não encontrar o alvo
+        sourceSets { audit {
+            java.srcDirs = [rootProject.file("src/audit-$platform/java")]
+            resources.srcDirs = [rootProject.file("src/audit-$platform/resources")]
+            compileClasspath += main.compileClasspath
+        } }
+        loom {
+            mods {
+                create(mod_id) { sourceSet 'main' }
+                create('mendium_audit') { sourceSet 'audit' }
+            }
+            runs { audit {
+                data()
+                property 'mixin.debug.countInjections', 'true'
+            } }
+        }
+        tasks.matching { it.name == 'runAudit' }.configureEach { dependsOn 'auditClasses' }
+    }
+
+    java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+        options.release = java_version as int
+    }
+
+    // Um mixin por arquivo: a lista sai das pastas de código do alvo.
+    def mixins = parts.collectMany { p ->
+        (rootProject.file("src/$p/java/dev/pgl/mendium/mixin").listFiles() ?: []).collect { it.name - '.java' }
+    }.sort()
+    processResources {
+        def vars = [version: mod_version, id: mod_id, mc: minecraft_range, java: java_version,
+                    mixins: mixins.collect { "\"$it\"" }.join(', ')]
+        inputs.properties vars
+        filesMatching(['*.json', 'META-INF/*.toml']) { expand vars }
+        def keep = [fabric: 'fabric.mod.json', forge: 'mods.toml', neoforge: 'neoforge.mods.toml'][platform]
+        exclude { it.name in ['fabric.mod.json', 'mods.toml', 'neoforge.mods.toml'] && it.name != keep }
+    }
+}
