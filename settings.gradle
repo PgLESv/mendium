@@ -7,9 +7,12 @@ pluginManagement {
         gradlePluginPortal()
     }
 }
+
 rootProject.name = 'mendium'
-// Alvo novo = uma pasta em targets/ com gradle.properties
-file('targets').listFiles().findAll { it.directory }.each {
+
+// Every folder in targets/ is one jar. -Ptarget=fabric-1.21.1 loads just that one, which is much faster.
+def only = providers.gradleProperty('target').orNull
+file('targets').listFiles().findAll { it.directory && (only == null || it.name == only) }.each {
     include it.name
     project(":${it.name}").projectDir = it
 }

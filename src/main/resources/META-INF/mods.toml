@@ -1,0 +1,18 @@
+modLoader="javafml"
+loaderVersion="[1,)"
+license="MIT"
+
+[[mods]]
+modId="${id}"
+version="${version}"
+displayName="Mendium"
+authors="PgL"
+description="Fixes and optimizations for modded servers, without changing how other mods work."
+displayTest="IGNORE_ALL_VERSION"
+
+[[dependencies.${id}]]
+modId="minecraft"
+mandatory=true
+versionRange="${mc}"
+ordering="NONE"
+side="BOTH"

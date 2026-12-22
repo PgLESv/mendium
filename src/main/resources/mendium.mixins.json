@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.pgl.mendium.mixin",
+  "plugin": "dev.pgl.mendium.MixinPlugin",
+  "compatibilityLevel": "JAVA_${mixin_java}",
+  "refmap": "mendium.refmap.json",
+  "mixins": [${mixins}],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

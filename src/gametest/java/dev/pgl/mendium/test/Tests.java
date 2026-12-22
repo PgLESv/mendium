@@ -36,12 +36,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Cada teste usa Config.enabled: com a correção desligada, exige o comportamento travado (prova que o teste enxerga o bug). */
+/** Every test reads Config.enabled: with a fix turned off it requires the stall to happen, proving the test can see the bug. */
 public class Tests implements FabricGameTest {
-    private static void say(String s) { Config.LOGGER.info("RESULTADO " + s); }
+    private static void say(String s) { Config.LOGGER.info("RESULT " + s); }
     private static boolean loaded(ServerLevel l, int x, int z) { return l.getChunkSource().getChunkNow(x, z) != null; }
     private static void check(boolean ok, String what) {
-        say((ok ? "ok    " : "FALHA ") + what);
+        say((ok ? "ok   " : "FAIL ") + what);
         if (!ok) throw new IllegalStateException(what);
     }
 
@@ -50,12 +50,12 @@ public class Tests implements FabricGameTest {
         ServerLevel l = h.getLevel();
         l.getChunk(2000, 2000);
         l.getChunkSource().addRegionTicket(TicketType.FORCED, new ChunkPos(2001, 2000), 0, new ChunkPos(2001, 2000));
-        l.getChunk(2300, 2300, net.minecraft.core.registries.BuiltInRegistries.CHUNK_STATUS.get(ResourceLocation.tryParse("empty")), true); // processa a fila de tickets
-        check(l.getChunkSource().hasChunk(2001, 2000) && !loaded(l, 2001, 2000), "chunk vizinho está na fila, ainda não pronto");
+        l.getChunk(2300, 2300, net.minecraft.core.registries.BuiltInRegistries.CHUNK_STATUS.get(ResourceLocation.tryParse("empty")), true); // flushes the ticket queue
+        check(l.getChunkSource().hasChunk(2001, 2000) && !loaded(l, 2001, 2000), "neighbour chunk is queued, not ready yet");
         long t = System.nanoTime();
         l.updateNeighbourForOutputSignal(new BlockPos(2000 * 16 + 15, 0, 2000 * 16 + 8), Blocks.CHEST);
-        say("aviso a comparador: " + (System.nanoTime() - t) / 1000 + " us");
-        check(loaded(l, 2001, 2000) != Config.enabled("comparador_espera_chunk"), "aviso não esperou o chunk vizinho");
+        say("comparator update: " + (System.nanoTime() - t) / 1000 + " us");
+        check(loaded(l, 2001, 2000) != Config.enabled("comparator_chunk_wait"), "update did not wait for the neighbour chunk");
         h.succeed();
     }
 
@@ -73,7 +73,7 @@ public class Tests implements FabricGameTest {
     public void zombieReinforcementDoesNotLoadChunks(GameTestHelper h) {
         ServerLevel l = h.getLevel();
         l.getServer().setDifficulty(Difficulty.HARD, true);
-        l.getGameRules().getRule(net.minecraft.world.level.GameRules.RULE_DOMOBSPAWNING).set(true, l.getServer()); // o GameTest desliga
+        l.getGameRules().getRule(net.minecraft.world.level.GameRules.RULE_DOMOBSPAWNING).set(true, l.getServer()); // GameTest turns it off
         l.getChunk(3000, 3000);
         Zombie z = new Zombie(EntityType.ZOMBIE, l);
         z.setPos(3000 * 16 + 8, 0, 3000 * 16 + 8);
@@ -83,11 +83,11 @@ public class Tests implements FabricGameTest {
         Zombie attacker = new Zombie(EntityType.ZOMBIE, l);
         long t = System.nanoTime();
         for (int i = 0; i < 5; i++) { z.invulnerableTime = 0; z.hurt(l.damageSources().mobAttack(attacker), 1); }
-        say("5 golpes em zumbi: " + (System.nanoTime() - t) / 1_000_000 + " ms");
+        say("5 hits on a zombie: " + (System.nanoTime() - t) / 1_000_000 + " ms");
         int extra = 0;
         for (int x = -4; x <= 4; x++) for (int c = -4; c <= 4; c++) if ((x != 0 || c != 0) && loaded(l, 3000 + x, 3000 + c)) extra++;
-        check(z.getHealth() < 1000, "zumbi levou dano");
-        check((extra == 0) == Config.enabled("reforco_zumbi"), "chunks carregados à força: " + extra);
+        check(z.getHealth() < 1000, "zombie took damage");
+        check((extra == 0) == Config.enabled("zombie_reinforcements"), "chunks forced to load: " + extra);
         h.succeed();
     }
 
@@ -106,13 +106,13 @@ public class Tests implements FabricGameTest {
                 t = System.nanoTime() - t;
                 spent += t;
                 worst = Math.max(worst, t);
-                int saved = template.map(x -> x.save(new CompoundTag()).hashCode()).orElse(0); // guardar o NBT estoura a RAM
+                int saved = template.map(x -> x.save(new CompoundTag()).hashCode()).orElse(0); // keeping the NBT itself runs out of memory
                 if (pass == 1) first.put(id, saved);
-                else if (saved != first.get(id)) check(false, "estrutura diferente: " + id);
+                else if (saved != first.get(id)) check(false, "structure differs: " + id);
             }
-            say("estruturas, passada " + pass + ": " + ids.size() + " de " + all.size() + " em " + spent / 1_000_000 + " ms, pior " + worst / 1_000_000 + " ms");
+            say("structures, pass " + pass + ": " + ids.size() + " of " + all.size() + " in " + spent / 1_000_000 + " ms, worst " + worst / 1_000_000 + " ms");
         }
-        check(true, "estruturas idênticas nas duas passadas");
+        check(true, "structures identical in both passes");
         h.succeed();
     }
 
@@ -127,13 +127,13 @@ public class Tests implements FabricGameTest {
         }
         owner.put("scheduled_random_ticks_v2", list);
         root.put("ohthetreesyoullgrow", owner);
-        root.putLongArray("outro", new long[]{1, 2, 3});
+        root.putLongArray("other", new long[]{1, 2, 3});
         ByteArrayOutputStream raw = new ByteArrayOutputStream();
         NbtIo.write(root, new DataOutputStream(raw));
-        CompoundTag clean = NbtIo.read(TickListFilter.filterChunk(new DataInputStream(new ByteArrayInputStream(raw.toByteArray())), "teste"));
-        check(clean.getCompound("ohthetreesyoullgrow").getList("scheduled_random_ticks_v2", 10).size() == 19, "filtro OTTYG: 100000 -> 19");
+        CompoundTag clean = NbtIo.read(TickListFilter.filterChunk(new DataInputStream(new ByteArrayInputStream(raw.toByteArray())), "test"));
+        check(clean.getCompound("ohthetreesyoullgrow").getList("scheduled_random_ticks_v2", 10).size() == 19, "OTTYG filter: 100000 -> 19");
         clean.remove("ohthetreesyoullgrow"); root.remove("ohthetreesyoullgrow");
-        check(clean.equals(root), "filtro OTTYG: resto do chunk igual");
+        check(clean.equals(root), "OTTYG filter: rest of the chunk unchanged");
         h.succeed();
     }
 
@@ -144,13 +144,13 @@ public class Tests implements FabricGameTest {
         ServerPlayer p = h.makeMockServerPlayerInLevel();
         p.setRespawnPosition(l.dimension(), new BlockPos(4000 * 16, 0, 4000 * 16), 0, false, false);
         long t = System.nanoTime();
-        check(p.getRespawnDimension() == l.dimension(), "dimensão do spawn certa");
+        check(p.getRespawnDimension() == l.dimension(), "correct spawn dimension");
         say("getRespawnDimension: " + (System.nanoTime() - t) / 1000 + " us");
-        check(!p.isRespawnForced(), "spawn forçado certo");
-        check(loaded(l, 4000, 4000) != Config.enabled("apoli_ponto_de_spawn"), "consulta de spawn não carregou a cama");
+        check(!p.isRespawnForced(), "correct forced spawn");
+        check(loaded(l, 4000, 4000) != Config.enabled("apoli_spawn_check"), "spawn query did not load the bed");
         boolean real = (boolean) p.getClass().getMethod("apoli$hasRealRespawnPoint").invoke(p);
-        check(!real && loaded(l, 4000, 4000), "no renascimento a cama inexistente ainda é detectada");
-        check(p.getRespawnDimension() == l.dimension(), "dimensão certa depois do renascimento");
+        check(!real && loaded(l, 4000, 4000), "respawning still detects the missing bed");
+        check(p.getRespawnDimension() == l.dimension(), "correct dimension after respawning");
         l.getServer().getPlayerList().remove(p);
         h.succeed();
     }

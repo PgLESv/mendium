@@ -1,0 +1,1 @@
+{ "schemaVersion": 1, "id": "mendium_audit", "version": "1", "entrypoints": { "preLaunch": ["dev.pgl.mendium.test.Audit"] } }

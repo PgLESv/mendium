@@ -11,13 +11,13 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * O Apoli confere se a cama está obstruída (carregando o chunk dela) antes de ver se o jogador tem um poder que
- * muda o spawn. Sem o poder, a resposta não muda nada: getRespawnDimension e isRespawnForced devolvem o original.
- * Prioridade maior que a do Apoli porque o método alvo é adicionado pelo mixin dele.
+ * Apoli checks whether the bed is obstructed (loading its chunk) before checking that the player has a power that
+ * changes the spawn point. Without one the answer is unused: getRespawnDimension and isRespawnForced return the original.
+ * Higher priority than Apoli's mixin, because that mixin is what adds the target method.
  */
 @Mixin(value = ServerPlayer.class, priority = 1500)
 public class MixinServerPlayerApoli {
-    /** No renascimento o Apoli usa a resposta de verdade, com ou sem poder. */
+    /** When respawning, Apoli uses the real answer, with or without a power. */
     @Unique
     private boolean mendium$needsRealAnswer;
 
