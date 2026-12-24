@@ -54,7 +54,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: mendium-${{ matrix.target }}
-          path: targets/*/build/libs/*.jar
+          path: targets/${{ matrix.target }}/build/libs/*.jar
           if-no-files-found: error
 
   release:
