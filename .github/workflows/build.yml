@@ -10,23 +10,50 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  targets:
     runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: list
+        run: echo "list=$(ls targets | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: targets
+    name: ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.targets.outputs.list) }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: 21
-      - uses: gradle/actions/setup-gradle@v6
-      - name: Compilar todos os alvos e conferir os mixins
+          java-version: | # the last one runs Gradle
+            17
+            21
+            25
+      - name: Build and audit the mixins
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
-          mkdir -p ~/.gradle/caches/fabric-loom/assets # o runAudit do Forge exige a pasta, mesmo vazia
           if [ "$GITHUB_REF_TYPE" = tag ]; then set -- "-Pmod_version=${GITHUB_REF_NAME#v}"; fi
-          ./gradlew build runAudit "$@"
+          # Loom's Minecraft setup sometimes fails or writes a broken jar, so every attempt starts from a clean cache.
+          for attempt in 1 2 3; do
+            mkdir -p ~/.gradle/caches/fabric-loom/assets # Forge's runAudit needs this folder, even empty
+            ./gradlew build runAudit "-Ptarget=$TARGET" "$@" && exit 0
+            echo "::warning::$TARGET failed on attempt $attempt"
+            ./gradlew --stop
+            rm -rf ~/.gradle/caches/fabric-loom .gradle
+          done
+          exit 1
       - uses: actions/upload-artifact@v7
         with:
-          name: mendium
+          name: mendium-${{ matrix.target }}
           path: targets/*/build/libs/*.jar
           if-no-files-found: error
 
@@ -39,11 +66,12 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: mendium
+          pattern: mendium-*
           path: jars
-      - name: Publicar a release com um jar por alvo
+          merge-multiple: true
+      - name: Publish the release with one jar per target
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          find jars -name '*.jar' -print0 | xargs -0 gh release create "$GITHUB_REF_NAME" \
+          gh release create "$GITHUB_REF_NAME" jars/*.jar \
             --repo "$GITHUB_REPOSITORY" --title "Mendium ${GITHUB_REF_NAME#v}" --generate-notes
