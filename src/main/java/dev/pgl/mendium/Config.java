@@ -26,6 +26,7 @@ public final class Config {
     static {
         fix("comparator_chunk_wait", "Spawners, vaults and containers no longer stall the tick waiting for a neighbouring chunk", "MixinLevel");
         fix("zombie_reinforcements", "Zombies calling for reinforcements no longer force chunks to load", "MixinZombie");
+        fix("worldgen_missing_chunk", "Mods that read too far from the chunk being generated no longer crash the server", "MixinWorldGenRegion");
         fix("structure_cache", "Keeps old-format structures on disk once they have been converted", "MixinStructureTemplateManager");
         fix("apoli_spawn_check", "Apoli/Origins only checks the bed of players whose powers change their spawn point", "MixinServerPlayerApoli");
         fix("ottyg_duplicate_ticks", "Removes the duplicate random ticks that Oh The Trees You'll Grow stores in chunks", "MixinRegionFileStorage", "MixinChunkSerializer");

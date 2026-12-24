@@ -1,0 +1,10 @@
+{
+  "required": true,
+  "package": "dev.pgl.mendium.test.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "refmap": "mendium_test.refmap.json",
+  "mixins": ["MixinChunkGenerator"],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

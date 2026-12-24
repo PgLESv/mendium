@@ -22,10 +22,12 @@ import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ComparatorBlock;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
-
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 
 import java.io.ByteArrayInputStream;
@@ -113,6 +115,49 @@ public class Tests implements FabricGameTest {
             say("structures, pass " + pass + ": " + ids.size() + " of " + all.size() + " in " + spent / 1_000_000 + " ms, worst " + worst / 1_000_000 + " ms");
         }
         check(true, "structures identical in both passes");
+        h.succeed();
+    }
+
+    public static final ChunkPos BAD_FEATURE_CHUNK = new ChunkPos(5000, 5000);
+    private static final Map<String, Object> SEEN = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Reads like a badly written feature. Called by the test mixin while the chunk is generating. */
+    public static void badFeature(WorldGenLevel region, ChunkAccess chunk) {
+        BlockPos corner = chunk.getPos().getWorldPosition();
+        BlockPos twoAway = corner.offset(40, 0, 0), farAway = corner.offset(16 * 40, 0, 0);
+        see("distant biome", () -> region.getBiome(twoAway).equals(region.getLevel().getBiomeManager().withDifferentSource(region.getLevel()::getUncachedNoiseBiome).getBiome(twoAway)));
+        see("distant block", () -> region.getBlockState(farAway).isAir());
+        see("distant fluid", () -> region.getFluidState(farAway).isEmpty());
+        see("distant block entity", () -> region.getBlockEntity(farAway) == null);
+        see("distant height", () -> region.getHeight(Heightmap.Types.WORLD_SURFACE_WG, farAway.getX(), farAway.getZ()) == region.getMinBuildHeight());
+        see("distant write", () -> !region.setBlock(farAway, Blocks.STONE.defaultBlockState(), 2));
+        see("own chunk", () -> region.getChunk(BAD_FEATURE_CHUNK.x, BAD_FEATURE_CHUNK.z) == chunk && region.getBlockState(corner) == chunk.getBlockState(corner));
+        long t = System.nanoTime();
+        see("10000 distant blocks", () -> {
+            for (int i = 0; i < 10_000; i++) region.getBlockState(farAway);
+            return true;
+        });
+        say("10000 distant blocks: " + (System.nanoTime() - t) / 1_000_000 + " ms");
+    }
+
+    private static void see(String what, java.util.function.BooleanSupplier read) {
+        try {
+            SEEN.put(what, read.getAsBoolean());
+        } catch (RuntimeException e) {
+            SEEN.put(what, e);
+        }
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void distantReadsDoNotCrashWorldgen(GameTestHelper h) {
+        h.getLevel().getChunk(BAD_FEATURE_CHUNK.x, BAD_FEATURE_CHUNK.z);
+        say("bad feature: " + SEEN);
+        check(Boolean.TRUE.equals(SEEN.get("own chunk")), "nearby reads are unchanged");
+        boolean fixed = Config.enabled("worldgen_missing_chunk");
+        for (Map.Entry<String, Object> e : SEEN.entrySet()) {
+            if (fixed) check(e.getValue().equals(true), "bad feature, " + e.getKey());
+        }
+        if (!fixed) check(SEEN.get("distant block") instanceof RuntimeException, "without the fix a distant read crashes");
         h.succeed();
     }
 

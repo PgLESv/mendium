@@ -128,6 +128,10 @@ subprojects {
             resources.srcDirs = [rootProject.file('src/gametest/resources')]
             compileClasspath += main.compileClasspath + main.output
         } }
+        loom.mixin {
+            add(sourceSets.main, "${mod_id}.refmap.json") // no longer implicit once another one is added
+            add(sourceSets.gametest, 'mendium_test.refmap.json')
+        }
         dependencies.add('modCompileOnly', "net.fabricmc.fabric-api:fabric-api:$fabric_api_version")
         def testJar = tasks.register('gametestDevJar', Jar) {
             from sourceSets.gametest.output
