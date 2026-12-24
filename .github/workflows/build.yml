@@ -42,8 +42,9 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: |
           if [ "$GITHUB_REF_TYPE" = tag ]; then set -- "-Pmod_version=${GITHUB_REF_NAME#v}"; fi
-          # Loom's Minecraft setup sometimes fails or writes a broken jar, so every attempt starts from a clean cache.
+          # Maven Central rate-limits some runners, so attempts are spaced out. Loom's setup can write a broken jar, so they start clean.
           for attempt in 1 2 3; do
+            sleep $(((attempt - 1) * 120))
             mkdir -p ~/.gradle/caches/fabric-loom/assets # Forge's runAudit needs this folder, even empty
             ./gradlew build runAudit "-Ptarget=$TARGET" "$@" && exit 0
             echo "::warning::$TARGET failed on attempt $attempt"
