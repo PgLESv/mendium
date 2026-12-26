@@ -17,7 +17,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: list
-        run: echo "list=$(ls targets | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
+        env: # the other versions in targets/ are maintained, but only built locally
+          VERSIONS: 1.16.5 1.18.2 1.19.2 1.20.1 1.21.1 26.1.2 26.2 26.3 26.4.1
+        run: |
+          dirs=$(cd targets && ls -d $(printf '*-%s ' $VERSIONS))
+          echo "list=$(jq -Rnc '[inputs]' <<< "$dirs")" >> "$GITHUB_OUTPUT"
 
   build:
     needs: targets
