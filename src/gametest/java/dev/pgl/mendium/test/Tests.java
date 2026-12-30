@@ -16,6 +16,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Zombie;
@@ -27,6 +28,11 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ComparatorBlock;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.entity.ChunkEntities;
+import net.minecraft.world.level.entity.EntityPersistentStorage;
+import net.minecraft.world.level.entity.LevelCallback;
+import net.minecraft.world.level.entity.PersistentEntitySectionManager;
+import net.minecraft.world.level.entity.Visibility;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 
@@ -34,9 +40,12 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
+import java.util.ArrayList;
+import java.util.ConcurrentModificationException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 /** Every test reads Config.enabled: with a fix turned off it requires the stall to happen, proving the test can see the bug. */
 public class Tests implements FabricGameTest {
@@ -159,6 +168,70 @@ public class Tests implements FabricGameTest {
         }
         if (!fixed) check(SEEN.get("distant block") instanceof RuntimeException, "without the fix a distant read crashes");
         h.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void entitiesCanChangeWhileChunkUnloads(GameTestHelper h) {
+        changeEntitiesDuring(h, Visibility.TRACKED, Visibility.HIDDEN, "[end 0, end 1, end 2]", List.of());
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void entitiesCanChangeWhileChunkLoads(GameTestHelper h) {
+        changeEntitiesDuring(h, Visibility.HIDDEN, Visibility.TRACKED, "[end 2, start 3, start 0, start 1]", List.of(0, 1, 3)); // vanilla stops 2 when it is removed, and starts 3 when it is added
+        h.succeed();
+    }
+
+    /** Entities 0, 1 and 2 are in the chunk. The first callback removes 2 and adds 3, like a mod reacting to an entity event. */
+    private static void changeEntitiesDuring(GameTestHelper h, Visibility before, Visibility after, String expected, List<Integer> visible) {
+        ServerLevel l = h.getLevel();
+        List<Entity> entities = new ArrayList<>();
+        for (int i = 0; i < 4; i++) entities.add(new Zombie(EntityType.ZOMBIE, l));
+        List<String> calls = new ArrayList<>();
+        PersistentEntitySectionManager<Entity>[] manager = new PersistentEntitySectionManager[1];
+        boolean[] armed = {false};
+        LevelCallback<Entity> callback = new LevelCallback<>() {
+            private void changed(String what, Entity e) {
+                if (armed[0]) {
+                    armed[0] = false;
+                    entities.get(2).discard();
+                    manager[0].addNewEntity(entities.get(3));
+                }
+                calls.add(what + " " + entities.indexOf(e));
+            }
+            @Override public void onTrackingStart(Entity e) { changed("start", e); }
+            @Override public void onTrackingEnd(Entity e) { changed("end", e); }
+            @Override public void onTickingStart(Entity e) {}
+            @Override public void onTickingEnd(Entity e) {}
+            @Override public void onCreated(Entity e) {}
+            @Override public void onDestroyed(Entity e) {}
+            @Override public void onSectionChange(Entity e) {}
+        };
+        manager[0] = new PersistentEntitySectionManager<>(Entity.class, callback, new EntityPersistentStorage<>() {
+            @Override public CompletableFuture<ChunkEntities<Entity>> loadEntities(ChunkPos pos) {
+                return CompletableFuture.completedFuture(new ChunkEntities<>(pos, List.of()));
+            }
+            @Override public void storeEntities(ChunkEntities<Entity> chunk) {}
+            @Override public void flush(boolean wait) {}
+        });
+        ChunkPos chunk = new ChunkPos(0, 0);
+        manager[0].updateChunkStatus(chunk, before);
+        for (int i = 0; i < 3; i++) manager[0].addNewEntity(entities.get(i));
+        calls.clear();
+        armed[0] = true;
+        boolean crashed = false;
+        try {
+            manager[0].updateChunkStatus(chunk, after);
+        } catch (ConcurrentModificationException e) {
+            crashed = true;
+        }
+        say(before + " to " + after + ": " + calls + (crashed ? ", crashed" : ""));
+        check(crashed != Config.enabled("entity_list_crash"), "changing the entities of a chunk does not crash");
+        if (crashed) return;
+        check(calls.toString().equals(expected), "entities are started and stopped as expected");
+        for (int i = 0; i < 4; i++) {
+            check((manager[0].getEntityGetter().get(entities.get(i).getUUID()) != null) == visible.contains(i), "entity " + i + " is visible only if it should be");
+        }
     }
 
     @GameTest(template = EMPTY_STRUCTURE)

@@ -51,6 +51,7 @@ is the last release with jars for them. For anything newer, [build the jar yours
 | Option | Problem solved | Available on |
 |---|---|---|
 | [`worldgen_missing_chunk`](#worldgen_missing_chunk) | Crash while generating chunks | All versions |
+| [`entity_list_crash`](#entity_list_crash) | Crash when a mod adds or removes entities while a chunk loads or unloads | 1.17.1 and newer |
 | [`comparator_chunk_wait`](#comparator_chunk_wait) | Freeze when a container changes next to a loading chunk | All versions |
 | [`zombie_reinforcements`](#zombie_reinforcements) | Freeze when a zombie calls for help | All versions |
 | [`ottyg_duplicate_ticks`](#ottyg_duplicate_ticks) | Chunks growing to hundreds of MB | 1.20.1 and newer |
@@ -62,6 +63,12 @@ is the last release with jars for them. For anything newer, [build the jar yours
 A mod that reads too far from the chunk being generated crashes the server with
 `Requested chunk unavailable during world generation` or `We are asking a region for a chunk out of bound`.
 With this fix, biomes there come from the world generator and blocks read as air.
+
+### `entity_list_crash`
+
+A mod that adds or removes an entity while the game is starting or stopping the entities of a chunk crashes the server
+with a `ConcurrentModificationException` in `PersistentEntitySectionManager`. The game now reads a copy of the list, and
+does not start an entity that was removed in the meantime.
 
 ### `comparator_chunk_wait`
 
@@ -106,6 +113,7 @@ server after changing it.
 comparator_chunk_wait=true
 zombie_reinforcements=true
 worldgen_missing_chunk=true
+entity_list_crash=true
 log=false
 ```
 
